@@ -23,6 +23,17 @@ target_link_libraries(sense_explorer PUBLIC
     Qt::Graphs
 )
 
+# Network information on the System page, through QNetworkInterface. On the board only
+# with CONFIG_QT_NETWORK (build-board.sh WITH_NETWORK=1), which links QtNetwork and the
+# network stack; without it the page says that the build has no network.
+if(NOT DEFINED ZEPHYR_BASE OR CONFIG_QT_NETWORK)
+    find_package(Qt6 COMPONENTS Network)
+    if(Qt6Network_FOUND)
+        target_link_libraries(sense_explorer PUBLIC Qt::Network)
+        target_compile_definitions(sense_explorer PRIVATE SE_HAVE_NETWORK)
+    endif()
+endif()
+
 # All QML files are in qml/. Main.qml (a Window) is only for the desktop; on the board,
 # main.cpp shows App.qml in a QQuickView.
 set(SE_QML_FILES

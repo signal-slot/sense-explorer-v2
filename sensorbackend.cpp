@@ -3,6 +3,9 @@
 
 #include <QtCore/qglobal.h>
 #include <QtGui/qcolor.h>
+#ifdef SE_HAVE_NETWORK
+#include <QtNetwork/qnetworkinterface.h>
+#endif
 
 SensorBackend::SensorBackend(QObject *parent) : QObject(parent)
 {
@@ -19,6 +22,53 @@ SensorBackend::SensorBackend(QObject *parent) : QObject(parent)
     connect(&m_sysTimer, &QTimer::timeout, this, &SensorBackend::pollSystem);
     m_sysTimer.start();
     pollSystem();  // the first reading; the CPU load needs a second one
+}
+
+bool SensorBackend::networkAvailable() const
+{
+#ifdef SE_HAVE_NETWORK
+    return true;
+#else
+    return false;
+#endif
+}
+
+void SensorBackend::pollNetwork()
+{
+#ifdef SE_HAVE_NETWORK
+    QVariantList list;
+    const QList<QNetworkInterface> ifaces = QNetworkInterface::allInterfaces();
+    for (const QNetworkInterface &i : ifaces) {
+        if (i.flags() & QNetworkInterface::IsLoopBack)
+            continue;
+        QStringList addresses;
+        for (const QNetworkAddressEntry &e : i.addressEntries()) {
+            QString a = e.ip().toString();
+            if (e.prefixLength() >= 0)
+                a += QLatin1Char('/') + QString::number(e.prefixLength());
+            addresses.append(a);
+        }
+        const char *type = "Other";
+        switch (i.type()) {
+        case QNetworkInterface::Ethernet: type = "Ethernet"; break;
+        case QNetworkInterface::Wifi: type = "Wi-Fi"; break;
+        case QNetworkInterface::Ppp: type = "PPP"; break;
+        default: break;
+        }
+        list.append(QVariantMap{
+            {QStringLiteral("name"), i.name()},
+            {QStringLiteral("type"), QString::fromLatin1(type)},
+            {QStringLiteral("up"), bool(i.flags() & QNetworkInterface::IsUp)},
+            {QStringLiteral("running"), bool(i.flags() & QNetworkInterface::IsRunning)},
+            {QStringLiteral("mac"), i.hardwareAddress()},
+            {QStringLiteral("addresses"), addresses},
+        });
+    }
+    if (list != m_netifs) {
+        m_netifs = list;
+        emit networkChanged();
+    }
+#endif
 }
 
 QString SensorBackend::zephyrVersion() const
@@ -45,6 +95,7 @@ void SensorBackend::pollSystem()
     m_cpuValid = cpuValid;
     m_cpuLoad = cpuLoad;
     emit systemChanged();
+    pollNetwork();
 }
 
 QString SensorBackend::status() const

@@ -3,7 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
-// Zephyr and Qt versions, CPU load and malloc heap use, updated once per second.
+// Zephyr and Qt versions, CPU load, malloc heap use and the network interfaces, updated
+// once per second.
 // A value that cannot be read shows "--". The fourth page of the left/right cycle.
 Item {
     id: root
@@ -70,6 +71,89 @@ Item {
             }
         }
 
-        Item { Layout.fillHeight: true }
+        // The rest of the page; with more interfaces or addresses than fit, the list scrolls
+        // (drag), and long lines are elided.
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            radius: 8
+            color: Theme.card
+            Flickable {
+                id: networkFlick
+                anchors.fill: parent
+                anchors.margins: 10
+                contentHeight: network.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                Column {
+                    id: network
+                    width: parent.width
+                    spacing: 6
+                    Text {
+                        text: "Network"
+                        font.pixelSize: Theme.fontLabel
+                        color: Theme.dim
+                    }
+                    Text {
+                        visible: !root.backend.networkAvailable || root.backend.networkInterfaces.length === 0
+                        text: root.backend.networkAvailable ? "No interface" : "Not in this build"
+                        font.pixelSize: Theme.fontBody
+                        color: Theme.dim
+                    }
+                    Repeater {
+                        model: root.backend.networkAvailable ? root.backend.networkInterfaces : []
+                        delegate: Column {
+                            id: iface
+                            required property var modelData
+                            readonly property bool linkUp: modelData.up && modelData.running
+                            width: network.width
+                            spacing: 2
+                            Text {
+                                width: iface.width
+                                elide: Text.ElideRight
+                                text: iface.modelData.name + "  " + iface.modelData.type + "  "
+                                      + (iface.linkUp ? "up" : (iface.modelData.up ? "no link" : "down"))
+                                font.pixelSize: Theme.fontBody
+                                color: iface.linkUp ? Theme.ok : Theme.warn
+                            }
+                            Text {
+                                visible: iface.modelData.addresses.length === 0
+                                text: "No address yet"
+                                font.pixelSize: Theme.fontBody
+                                color: Theme.dim
+                            }
+                            Repeater {
+                                model: iface.modelData.addresses
+                                delegate: Text {
+                                    required property string modelData
+                                    width: iface.width
+                                    elide: Text.ElideRight
+                                    text: modelData
+                                    font.pixelSize: Theme.fontBody
+                                    color: Theme.text
+                                }
+                            }
+                            Text {
+                                visible: iface.modelData.mac.length > 0
+                                text: "MAC  " + iface.modelData.mac
+                                font.pixelSize: Theme.fontLabel
+                                color: Theme.dim
+                            }
+                        }
+                    }
+                }
+            }
+            // Shows that the list goes on when it does not fit.
+            Rectangle {
+                visible: networkFlick.contentHeight > networkFlick.height
+                anchors.right: parent.right
+                anchors.rightMargin: 3
+                y: networkFlick.y + networkFlick.visibleArea.yPosition * networkFlick.height
+                width: 4
+                height: networkFlick.visibleArea.heightRatio * networkFlick.height
+                radius: 2
+                color: Theme.dim
+            }
+        }
     }
 }
