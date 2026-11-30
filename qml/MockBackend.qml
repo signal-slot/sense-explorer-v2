@@ -53,6 +53,13 @@ Item {
     property real memAllocated: 0      // bytes
     property real memTotal: 0          // bytes (allocated + free)
     property real memPeak: 0           // bytes
+    // Network (documentation addresses, RFC 5737). The address appears after 3 s, as if
+    // DHCP answered then.
+    readonly property bool networkAvailable: true
+    readonly property bool mockAddressed: root.t >= 3
+    readonly property var networkInterfaces: [{ name: "eth0", type: "Ethernet", up: true,
+                                                running: true, mac: "02:00:00:00:00:01",
+                                                addresses: root.mockAddressed ? ["192.0.2.10/24"] : [] }]
 
     // LED(8x8、"#rrggbb")
     property var ledPixels: Array(64).fill("#000000")

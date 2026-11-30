@@ -4,7 +4,7 @@ Qt 6 / QML demo that shows Sense HAT V2 sensors on a Raspberry Pi 4 running Zeph
 
 Sense Explorer shows the temperature, humidity, pressure, motion and light readings of a Sense HAT V2, and drives its 8x8 LED matrix and joystick, from a Qt Quick UI (800x480, touch) running on Zephyr RTOS. The UI is plain QML on top of a small backend interface, so it also runs on a desktop with simulated values.
 
-> **Status (2026-11-16): a demo, run on one board.** Every result below comes from one Raspberry Pi 4 Model B with an 800x480 touch display and one Sense HAT V2, from runs of about four minutes. Long-run stability, memory use and other boards were not checked. See "What was checked".
+> **Status (2026-11-30): a demo, run on one board.** Every result below comes from one Raspberry Pi 4 Model B with an 800x480 touch display and one Sense HAT V2, from runs of a few minutes to about an hour. Long-run stability, memory use and other boards were not checked. See "What was checked".
 
 ## Screens
 
@@ -13,7 +13,7 @@ Sense Explorer shows the temperature, humidity, pressure, motion and light readi
 | Environment | Temperature, humidity and pressure cards, and a 60-second history of the selected one |
 | Motion | Roll and pitch (from the accelerometer only), a 10-second acceleration history, angular velocity and magnetic field as numbers |
 | Light & LED | Colour sensor readings (uncalibrated), and an 8x8 LED editor: pick a colour, touch a cell, fill all, clear |
-| System | Zephyr and Qt versions, CPU load (average of all cores) and the use of the `malloc` heap, updated once per second |
+| System | Zephyr and Qt versions, CPU load (average of all cores), the use of the `malloc` heap and, in a build with the network, the network interfaces (name, link, addresses, MAC), updated once per second |
 
 A joystick left or right press (the left and right keys on a desktop) switches pages; the four pages are a cycle. When a sensor cannot be read, its values show `--` and the error counter in the footer goes up.
 
@@ -45,29 +45,34 @@ Sense HAT (I2C) <-> Zephyr thread <-> shared memory (mutex) <-> SensorBackend (Q
 
 Qt Graphs draws its line series through Qt Quick Shapes' curve renderer, which builds 32-bit index geometry without asking for `GL_OES_element_index_uint` (read in the Qt sources). YakoGL's ES 2.0 surface refuses `GL_UNSIGNED_INT` indices, so on the board the line series are not drawn (the axes and labels are).
 
-The runs described here used a local YakoGL change that accepts `GL_UNSIGNED_INT` and advertises the extension. It is **not** in YakoGL's `main`; the problem is reported in [signal-slot/yakogl#6808](https://github.com/signal-slot/yakogl/issues/6808). Until that is resolved, point `YAKOGL` at a tree with such a change, or expect no lines in the graphs.
+The runs described here used a local YakoGL change that accepts `GL_UNSIGNED_INT` and advertises the extension. It is **not** in YakoGL's `main`; the problem is reported in [signal-slot/yakogl#6808](https://github.com/signal-slot/yakogl/issues/6808). Until that is resolved, point `YAKOGL_DIR` (the Qt build) and `YAKOGL` (`build-board.sh`) at a tree with such a change, or expect no lines in the graphs. The branch `demo/sense-explorer-zenn` of signal-slot/yakogl (`e6f001e8`) has the change and the `gl_FragData[0]` fix below, on the `main` commit that the runs used (`0239b287`); it is not a pull request.
 
 Grid lines also depend on the `gl_FragData[0]` read fix ([signal-slot/yakogl#6479](https://github.com/signal-slot/yakogl/pull/6479)). Whether the grid is drawn on the board was not checked.
 
 ## Building the dependencies
 
-The image needs three things that are not in this repository. The steps follow the scripts of `qt6-for-zephyr` and the notes of this project; a run from scratch on a clean machine was not done.
+The image needs three things that are not in this repository. The steps follow the scripts of `qt6-for-zephyr`. They were run once from scratch on 2026-11-30 in a Docker container, starting from a plain `ubuntu:24.04` image with only `sudo` added (not on an installed Ubuntu or Kubuntu), with `qt6-for-zephyr` at `7919b3e7` (the same tree as `1322833c`), YakoGL at `e6f001e8` and this repository at `2b6e2df0`; the image built there ran on the board (see "What was checked").
 
 1. **Zephyr and its SDK.** A west workspace at Zephyr v4.5.0 (the commit pinned in `zephyr-module/tools/rpi4-pins.sh` of `qt6-for-zephyr`), and Zephyr SDK 1.0.1.
-2. **Qt 6.12 for Zephyr.** Use the Qt 6.12 port of `qt6-for-zephyr` (the `zephyr-qt6.12` branch at the time of writing). Build a host Qt of the same version first (`QT_HOST_PATH`), then cross-build Qt with OpenGL ES and Qt Graphs:
+2. **YakoGL.** Clone [signal-slot/yakogl](https://github.com/signal-slot/yakogl) and check out a tree with the change for `GL_UNSIGNED_INT` described above, such as the branch `demo/sense-explorer-zenn` (`e6f001e8`, on `main` at `0239b287`, not on the commit pinned in `rpi4-pins.sh`). It needs a Rust nightly toolchain; the run from scratch also installed the `rust-src` component. The Qt build below takes this tree as `YAKOGL_DIR`, and `build-board.sh` takes it as `YAKOGL` and adds it as a Zephyr module with `ZEPHYR_EXTRA_MODULES`.
+3. **Qt 6.12 for Zephyr.** Use the Qt 6.12 port of `qt6-for-zephyr` (the `zephyr-qt6.12` branch at the time of writing). Build a host Qt of the same version first (`QT_HOST_PATH`), then cross-build Qt with OpenGL ES and Qt Graphs:
 
    ```sh
    WITH_GL=1 QT_SUBMODULES="qtbase;qtdeclarative;qtsvg;qtgraphs" \
    QT_HOST_PATH=/path/to/host-qt PREFIX=$HOME/qt-zephyr-rpi4-graphs-gl \
+   YAKOGL_DIR=/path/to/yakogl RPI4_ALLOW_UNPINNED=1 \
    ./build-qt-zephyr-rpi4.sh
    ```
 
+   With `WITH_GL=1` the script checks that YakoGL is at the pinned commit and stops otherwise; `RPI4_ALLOW_UNPINNED=1` turns that into a warning, which a tree with the change above needs.
+
    `PREFIX` is what `build-board.sh` takes as `QT_ZEPHYR_PREFIX`. The GL build needs the qtbase change for a 32-bit screen depth that the `qt6-for-zephyr` branch carries (see the header of the script).
-3. **YakoGL.** Clone [signal-slot/yakogl](https://github.com/signal-slot/yakogl) at the commit pinned in `rpi4-pins.sh`, plus the change for `GL_UNSIGNED_INT` described above, and point `YAKOGL` at it. It is a Zephyr module that `build-board.sh` adds with `ZEPHYR_EXTRA_MODULES`; it needs a Rust nightly toolchain.
+
+   For the network information on the System page, add `WITH_NETWORK=1` to the command (QtNetwork) and use another `PREFIX`. This needs the `qt6-for-zephyr` changes that add `WITH_NETWORK` and the Zephyr backend of `QNetworkInterface` (signal-slot/qt6-for-zephyr#50, signal-slot/qt6-for-zephyr#52 and signal-slot/qtbase-for-zephyr#5), which are in its `zephyr-qt6.12` branch since 2026-11-30 (`1322833c`).
 
 The sensor thread uses floating point at the same time as Qt, so the image needs `CONFIG_FPU_SHARING=y`. This repository does not set it: it comes from `qt-app/boards/rpi_4b_bcm2711_gl.conf` of `qt6-for-zephyr`, which `build-board.sh` always passes.
 
-`qt6-for-zephyr` also has `zephyr-module/tools/west-build-rpi4.sh`, which builds any Qt application directory for the same board with the pins checked. `build-board.sh` is the same build with this application's own Kconfig fragment and overlay added.
+`qt6-for-zephyr` also has `zephyr-module/tools/west-build-rpi4.sh`, which builds any Qt application directory for the same board with the pins checked. `build-board.sh` is the same build with this application's own Kconfig fragment and overlay added, without the pin check.
 
 ## Build
 
@@ -93,6 +98,14 @@ The binary starts the UI with no sensors, so every value shows `--`. To see simu
 ```sh
 ./build-board.sh            # output: build-board/zephyr/zephyr.bin
 ```
+
+With a Qt built with QtNetwork as `QT_ZEPHYR_PREFIX`, `WITH_NETWORK=1` adds the board's Ethernet with DHCP (`zephyr/network.conf`), and the System page lists the network interfaces from Qt's `QNetworkInterface`. The application has no Zephyr network code of its own:
+
+```sh
+WITH_NETWORK=1 ./build-board.sh   # output: build-board-net/zephyr/zephyr.bin
+```
+
+The network build has its own default build directory, since the Qt prefix is kept in the CMake cache. The script stops if a build directory was configured with another `QT_ZEPHYR_PREFIX`.
 
 Writing the image to an SD card is not part of the script.
 
@@ -129,6 +142,21 @@ The System page, on the same board, 2026-11-18, from runs of 300 to 420 seconds:
 
 The `[hb] cpu busy` line that the `qt6-for-zephyr` module prints to the serial log is a different calculation. In the 420 s run it printed values from 0 to 102 % and left out 16 of 40 beats, while the page stayed at 2 to 5 %; the cause of that line's values is not known.
 
+The network build (`WITH_NETWORK=1`), on the same board, 2026-11-30, one run of about 64 minutes, with the module of signal-slot/qt6-for-zephyr#52 at `7919b3e7` (on top of signal-slot/qt6-for-zephyr#50):
+
+| Item | Result | Basis |
+|---|---|---|
+| Address | DHCP gave an address 8.7 s after boot, and the Network card showed it | Observation, serial log |
+| Network card | With only `eth0` listed, no position bar was shown | Observation |
+| Other pages | Graphs and touch kept working | Observation |
+| Errors | No exception; no `<err>` or `<wrn>` other than "fs: mount point not found" at boot | Serial log |
+
+An earlier run of about 14.7 minutes, with the `qt6-for-zephyr` changes before their review and the card before it could scroll, gave the same results for the other pages and the errors; the address came 12.7 s after boot.
+
+The image built from scratch in the Docker container (see "Building the dependencies"), on the same board, 2026-11-30, was checked only briefly. It worked as expected when checked by eye (which pages and items were looked at was not recorded). Its serial log of about the first 250 seconds had no exception and no `<err>` or `<wrn>` other than "fs: mount point not found". The log has many `--- N messages dropped ---` lines, as the 64-minute run's log does, so the dropped lines could not be checked.
+
+Not checked for the network build: Wi-Fi, IPv6, scrolling the card, a cable pulled while running, booting without a cable, and runs longer than about an hour.
+
 Not checked: long runs, memory growth, grid lines, the Motion page by eye, repeated or long joystick presses, LED brightness limits and current, and the colour sensor against the colours on screen.
 
 ## Known limits
@@ -144,6 +172,8 @@ Not checked: long runs, memory growth, grid lines, the Motion page by eye, repea
 - The IMU is one group: if the magnetometer cannot be read, roll, pitch and the acceleration graph become unavailable too, and only the first failure is counted as an error.
 - A joystick press shorter than one 50 ms read period can be missed. A button already held at boot counts as a press.
 - The 16 KiB stack of the sensor thread was not measured.
+- In the network build, the application starts only when the Ethernet link is up or after `CONFIG_NET_CONFIG_INIT_TIMEOUT` (30 s), because Zephyr's network configuration library waits for the link before the application (`subsys/net/lib/config/init.c` in v4.5.0, read from the source; booting without a cable was not tried).
+- The Network card scrolls (drag; not tried yet) when the interfaces and addresses do not fit, and long lines are cut with "…".
 
 ## Layout
 
@@ -153,7 +183,7 @@ Not checked: long runs, memory growth, grid lines, the Motion page by eye, repea
 | `sensorbackend.h/.cpp` | The `QObject` backend used on the board |
 | `zephyrsensors.h/.cpp` | The Zephyr thread (I2C); a stub on other platforms |
 | `qml/` | The UI, `MockBackend.qml` and `Theme.qml` |
-| `zephyr/` | Kconfig fragment and devicetree overlay for the Sense HAT |
+| `zephyr/` | Kconfig fragment and devicetree overlay for the Sense HAT, and `network.conf` (Ethernet with DHCP, `WITH_NETWORK=1`) |
 | `build-board.sh` | Builds the Zephyr image |
 | `tools/shot.sh` | Offscreen screenshot of a page |
 

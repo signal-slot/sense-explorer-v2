@@ -61,6 +61,13 @@ class SensorBackend : public QObject
     Q_PROPERTY(qreal memTotal READ memTotal NOTIFY systemChanged)          // bytes (allocated + free)
     Q_PROPERTY(qreal memPeak READ memPeak NOTIFY systemChanged)            // bytes
 
+    // System page: the network interfaces from QNetworkInterface, without loopback
+    // (updated once per second, signalled only when something changed). Each entry is a
+    // map with name, type, up, running, mac and addresses ("ip/prefix" strings).
+    // networkAvailable is false when the build has no QtNetwork.
+    Q_PROPERTY(bool networkAvailable READ networkAvailable CONSTANT)
+    Q_PROPERTY(QVariantList networkInterfaces READ networkInterfaces NOTIFY networkChanged)
+
     // Fault injection for testing (keys E, I and C). Reading goes on; the UI is told that
     // the group is invalid.
     Q_PROPERTY(bool failEnv READ failEnv WRITE setFailEnv NOTIFY failChanged)
@@ -110,6 +117,8 @@ public:
     qreal memAllocated() const { return qreal(m_sys.heapAllocated); }
     qreal memTotal() const { return qreal(m_sys.heapAllocated + m_sys.heapFree); }
     qreal memPeak() const { return qreal(m_sys.heapPeak); }
+    bool networkAvailable() const;
+    QVariantList networkInterfaces() const { return m_netifs; }
 
     QVariantList ledPixels() const { return m_led; }
     qreal ledBrightness() const { return m_ledBrightness; }
@@ -135,6 +144,7 @@ signals:
     void colorChanged();
     void ledChanged();
     void systemChanged();
+    void networkChanged();
     void failChanged();
     void envSample(qreal t, qreal temp, qreal hum, qreal pres);
     void imuSample(qreal t, qreal ax, qreal ay, qreal az);
@@ -144,6 +154,7 @@ signals:
 private:
     void poll();
     void pollSystem();   // once per second: CPU load from two cycle readings, heap use
+    void pollNetwork();  // once per second, with pollSystem()
     void pushLed();   // hand the LED state of the UI to the Zephyr thread, which writes it
 
     QTimer m_timer;
@@ -154,6 +165,7 @@ private:
     bool m_sysHadReading = false;   // an earlier reading of the CPU load exists
     bool m_cpuValid = false;
     qreal m_cpuLoad = 0;
+    QVariantList m_netifs;
     qreal m_t = 0;
     qreal m_envUpdated = -1, m_imuUpdated = -1, m_colorUpdated = -1;
     QVariantList m_led;
